@@ -41,6 +41,11 @@ class BevelCornerGeometry extends AnyCornerGeometry {
   const BevelCornerGeometry();
 
   @override
+  AnyResolvedCorner buildReversal(AnyCorner corner, AnyCornerFrame frame,
+          Offset start, Offset end, double sweep) =>
+      resolved(corner, frame, [AnyCornerSegment.line(start, end)]);
+
+  @override
   AnyCornerTransition? prepareTransition(
       AnyResolvedCorner from, AnyResolvedCorner to) {
     // Only exact built-in descriptors opt into this shortcut. Custom providers

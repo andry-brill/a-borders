@@ -8,20 +8,31 @@ class AnyCornerFrame {
   final Offset previousNormal;
   final Offset nextNormal;
   final double winding;
+  // Incident tangents of the resolved boundary when a neighboring corner
+  // consumes a whole edge at a reversing source vertex.
+  final AnyCornerFrame? _turnEdges;
   const AnyCornerFrame(
       {required this.vertex,
       required this.previousRay,
       required this.nextRay,
       required this.previousNormal,
       required this.nextNormal,
-      required this.winding});
+      required this.winding})
+      : _turnEdges = null;
+  AnyCornerFrame._fromEdges(
+      this.vertex, Offset incoming, this.nextRay, this.winding,
+      {AnyCornerFrame? turnEdges})
+      : _turnEdges = turnEdges,
+        previousRay = -incoming,
+        previousNormal = geometryLeft(incoming) * winding,
+        nextNormal = geometryLeft(nextRay) * winding;
   double get angle => math.atan2(geometryCross(previousRay, nextRay).abs(),
       geometryDot(previousRay, nextRay));
   bool get parallel =>
       geometryCross(previousRay, nextRay).abs() < geometryAngleTolerance;
 
   /// Parallel rays in the same direction form a reversing helper vertex.
-  /// Opposite rays form a straight vertex, which may have an authored anchor.
+  /// Opposite rays form a straight-through vertex.
   bool get backtracking => parallel && geometryDot(previousRay, nextRay) > 0;
   double get convexity =>
       -geometryCross(previousRay, nextRay) * winding >= 0 ? 1 : -1;
@@ -307,6 +318,35 @@ class AnyCornerCurve {
   final Offset Function(double) at;
   final Offset Function(double) derivative;
   const AnyCornerCurve(this.at, this.derivative);
+}
+
+AnyResolvedCorner _turnArc(
+    AnyCorner corner, AnyCornerFrame frame, Offset a, Offset b, double sweep) {
+  if (sweep.abs() < geometryAngleTolerance) {
+    return _resolved(corner, frame, [AnyCornerSegment.line(a, b)]);
+  }
+  final radial = (a - b) / 2;
+  final middle = a - radial, normal = geometryLeft(radial);
+  final half = sweep / 2, sine = math.sin(half);
+  final radius = radial.distance / sine.abs();
+  final center = sweep.abs() == math.pi
+      ? middle
+      : middle - normal * (math.cos(half) / sine);
+  final curve = AnyCornerCurve((t) {
+    if (t == 0) return a;
+    if (t == 1) return b;
+    // Chord-relative coordinates avoid cancellation for shallow sweeps.
+    return middle +
+        radial * (math.sin((1 - 2 * t) * half) / sine) +
+        normal * (2 * math.sin(t * half) * math.sin((1 - t) * half) / sine);
+  }, (t) {
+    final angle = (1 - 2 * t) * half;
+    return (normal * math.sin(angle) - radial * math.cos(angle)) *
+        (sweep / sine);
+  });
+  final tolerance = math.max(.001, radial.distance * 1e-7);
+  return _resolved(corner, frame, _directArc(curve, sweep, radius, tolerance),
+      center: center, circleRadius: radius, tolerance: tolerance);
 }
 
 // Cubic Hermite interpolation has error <= B * deltaAngle^4 / 384 for

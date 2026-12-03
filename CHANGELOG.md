@@ -1,3 +1,23 @@
+## 3.3.0
+
+- Straight-through (0°) joins now keep the border continuous when adjacent
+  sides use different widths or alignments. Each boundary fits its configured
+  corner to the bend between the offset edges.
+- At 180° U-turns, rounded corners wrap the tip, bevels make a straight cut,
+  and inverse-rounded corners curve inward. `AnyTabDecoration` now applies
+  each bottom corner and its inner and outer overrides to the corresponding
+  tab foot.
+- Custom corner providers can override `AnyCornerGeometry.buildReversal` to
+  draw a U-turn or use `circularReversal` for a circular arc. Animated changes
+  between corner styles follow the current border widths and alignments.
+- Fixed a clipping issue that could leave part of a curved border side
+  unpainted on rotated shapes with unequal side widths.
+- Gallery rows now animate independently when tapped, including in their
+  padding, and remember their selected state after scrolling. The ticket and
+  cut gem animate from rounded to beveled corners with continuous backgrounds.
+- Added golden tests for the rounded crown, ticket, cut gem, and all three
+  tab corner styles with inside, center, and outside borders.
+
 ## 3.2.1
 
 - Enabled Dart core lints and fixed missing braces in library and test code.

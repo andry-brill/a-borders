@@ -34,6 +34,11 @@ class InverseRoundedCornerGeometry extends AnyCornerGeometry {
   const InverseRoundedCornerGeometry();
 
   @override
+  AnyResolvedCorner buildReversal(AnyCorner corner, AnyCornerFrame frame,
+          Offset start, Offset end, double sweep) =>
+      circularReversal(corner, frame, start, end, -sweep);
+
+  @override
   AnyCornerTransition? prepareTransition(
       AnyResolvedCorner from, AnyResolvedCorner to) {
     // Only exact built-in descriptors opt into this shortcut. Custom providers

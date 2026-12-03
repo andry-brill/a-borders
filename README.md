@@ -497,6 +497,9 @@ const AnySide(
 | `innerBorder` | Inside boundary of the aligned sides |
 | `zeroBorder` | Boundary derived back from the resolved outer corners using their conversion policy |
 
+The cut gem uses `outerBorder` for its lavender background so the fill reaches
+the shoulders and tip as the corners animate from rounded to bevel. [Expanded cut gem](test/goldens/alignment_gem_expanded.png)
+
 `zeroBorder` can differ from `shapeBorder` when outer overrides or conversion
 policies affect the return path. `getClipPath` supplies the selected clip to
 Flutter; use it with the clipping behavior of the surrounding widget.
@@ -555,10 +558,49 @@ negative outward. Automatic construction uses these policies:
 
 Explicit inner/outer scoops retain their authored dimensions and use their own
 boundary's side-intersection vertex as center. Outer-derived zero scoops keep
-their reference curve and accumulate return distances. Parallel helper vertices
-have no fillet: automatic transitions and reversing helpers retain both shifted
-contacts, while an explicitly authored straight-vertex boundary uses one
-averaged shifted anchor.
+their reference curve and accumulate return distances.
+
+### Straight-through joins and reversals
+
+The turn angle here is measured between consecutive **directions of travel**.
+At a 0° turn the path continues forward. For each border boundary, the two
+incident offsets share an anchor halfway between their shifted contacts.
+If the offsets differ, the adjoining edges slope into that anchor. The engine
+fits the corner to the angle between those actual edges and shares the
+available length with its neighbors. A positive rounded radius produces a
+tangent fillet, a zero radius keeps the bend sharp, and collinear boundary
+edges pass straight through. Inner and outer boundaries use their own offsets
+and corner settings. Side paints meet across the resulting continuous band.
+
+| Rounded crown | Ticket | Cut gem |
+| --- | --- | --- |
+| ![Crown with a shallow, rounded lower band](test/goldens/rounded_crown.png) | ![Ticket with inset runs along its long edges](test/goldens/alignment_ticket.png) | ![Gem with changing alignment along both diagonal facets](test/goldens/alignment_gem.png) |
+
+Tap the ticket and gem row to see these joins turn into flat bevels. On the
+gem, the 6-pixel outside rim meets 24-pixel inside facets at four straight-through
+vertices. [Beveled ticket](test/goldens/alignment_ticket_expanded.png) · [Beveled gem](test/goldens/alignment_gem_expanded.png)
+
+At a 180° turn, the incoming and returning sides each supply a contact at
+their own offset. The corner selected for that boundary connects the contacts.
+A rounded corner wraps the tip in a semicircle. A bevel draws a straight cut.
+An inverse-rounded corner scoops a semicircle back toward the returning edges.
+The distance between contacts is the diameter, including with unequal side
+widths. If a neighboring corner reaches the tip and consumes an entire edge,
+its tangent sets the contact and the angle spanned by the join. On a contracting
+boundary, the returning edges can meet before the cap. The filled area ends
+where those edges meet.
+
+Each tab foot uses its corresponding bottom-left or bottom-right corner,
+including the `inner` and `outer` overrides. An inside border keeps the original
+outer silhouette and raises the baseline by the full stroke width. A middle
+border moves each boundary by half the width. An outside border keeps the
+original inner silhouette and carries the selected join around the exposed tip.
+
+| Tab corner | Inside | Middle | Outside |
+| --- | --- | --- | --- |
+| Rounded | ![Rounded inside](test/goldens/tab_inside.png) | ![Rounded middle](test/goldens/tab_middle.png) | ![Rounded outside](test/goldens/tab_outside.png) |
+| Bevel | ![Bevel inside](test/goldens/tab_bevel_inside.png) | ![Bevel middle](test/goldens/tab_bevel_middle.png) | ![Bevel outside](test/goldens/tab_bevel_outside.png) |
+| Inverse-rounded | ![Inverse-rounded inside](test/goldens/tab_inverse_rounded_inside.png) | ![Inverse-rounded middle](test/goldens/tab_inverse_rounded_middle.png) | ![Inverse-rounded outside](test/goldens/tab_inverse_rounded_outside.png) |
 
 ### Direct construction and general assembly
 
@@ -649,7 +691,8 @@ pairs are `RoundedCorner` / `RoundedCornerGeometry`, `BevelCorner` /
 `package:any_borders/any_borders.dart` and `package:any_borders/any_contour.dart`.
 
 The complete [NotchCorner example](example/lib/custom_corner.dart) implements
-two line segments with an intermediate bend. It uses only public APIs and has
+two line segments with an intermediate bend. Its U-turn also has two facets,
+with the same bend setting controlling their depth. It uses only public APIs and has
 [tests](test/corner_provider_test.dart) covering mixed built-in/custom contours,
 normalization, interpolation, and direct/general assembly. Its boundary policy
 keeps cut lengths at the shifted vertex; it does not claim a constant-distance
@@ -675,6 +718,7 @@ Construction hooks belong on the provider:
 | Provider hook | Responsibility |
 | --- | --- |
 | `resolve(corner, frame)` | Build source geometry for the normalized descriptor |
+| `buildReversal(corner, frame, start, end, sweep)` | Connect the displaced contacts at a U-turn. The default draws the exposed circular arc. A custom profile can use any canonical segments between these contacts. |
 | `buildBoundary(source, parameters, shifted, previousDistance, nextDistance)` | Build an automatic boundary after shared zero-distance and parallel-frame handling |
 | `resolveBoundary(source, ...)` | Override only when those shared early returns also need a different policy |
 | `resolveZeroBoundary(outer, ...)` | Continue an outer-derived zero boundary; the default reconstructs the outer descriptor and applies return distances |
@@ -702,6 +746,8 @@ Protected provider helpers offer the same mechanics used by built-ins:
 - `directArc` and `fitCurve` accept `AnyCornerCurve` point/derivative callbacks.
   `AnyCornerFrame.affine` and `affineStretch` supply the shared ray-basis mapping
   and conservative stretch bound.
+- `circularReversal(corner, frame, start, end, sweep)` draws a circular arc
+  between the two contacts. Reversing the sign of the sweep recesses the arc.
 
 Providers must keep per-resolution state on results, rather than on shared
 provider instances.
@@ -864,6 +910,8 @@ boundaries, interpolating equivalent corner parameters or matching curve segment
 For example, an explicit circle can morph continuously into the ellipse produced
 by unequal side widths. Ordinary corner transitions retain their existing
 policies, including shrink/switch/grow between different corner types.
+At a U-turn the stroke offsets determine the cap size. A change of corner type
+interpolates the two cap profiles between the current offset contacts.
 Discrete settings, mismatched point counts, and changed skip flags switch at
 the midpoint. Incompatible layouts select a complete endpoint sample; split or
 exhausted interiors select the affected boundary's curves and filled area.

@@ -56,16 +56,49 @@ abstract class AnyCornerGeometry {
     final corner = source.parameters ?? source.source;
     if (dp == 0 && dn == 0) return source;
     if (frame.parallel) {
-      return resolved(
-          source.source,
-          shifted,
-          [
-            AnyCornerSegment.line(frame.vertex + frame.previousNormal * dp,
-                frame.vertex + frame.nextNormal * dn),
-          ],
+      if (frame.backtracking) {
+        return _resolveReversal(
+            source, shifted, frame._turnEdges ?? frame, dp, dn);
+      }
+      // The two incident edges share one contact even when their offsets
+      // differ. The contour fits the bend between the resulting sloped edges.
+      return resolved(source.source, shifted,
+          [AnyCornerSegment.line(shifted.vertex, shifted.vertex)],
           parameters: corner);
     }
     return corner.geometry.buildBoundary(source, corner, shifted, dp, dn);
+  }
+
+  /// Connects the two distinct offset contacts at a 180-degree turn.
+  /// The signed [sweep] wraps the exposed tip from [start] to [end], in
+  /// radians. Its magnitude is pi for retracing rails and smaller when a
+  /// neighboring corner consumes a rail and reaches the tip at an angle.
+  /// The contour splits adjacent side paints at parameter 0.5.
+  @protected
+  AnyResolvedCorner buildReversal(AnyCorner corner, AnyCornerFrame frame,
+          Offset start, Offset end, double sweep) =>
+      circularReversal(corner, frame, start, end, sweep);
+
+  /// Circular segment with fixed contacts. Negating [sweep] recesses the arc.
+  @protected
+  AnyResolvedCorner circularReversal(AnyCorner corner, AnyCornerFrame frame,
+          Offset start, Offset end, double sweep) =>
+      _turnArc(corner, frame, start, end, sweep);
+
+  AnyResolvedCorner _resolveReversal(AnyResolvedCorner source,
+      AnyCornerFrame shifted, AnyCornerFrame tangents, double dp, double dn) {
+    final corner = source.source;
+    final start = source.start + tangents.previousNormal * dp;
+    final end = source.end + tangents.nextNormal * dn;
+    if (start == end) {
+      return resolved(corner, shifted, [AnyCornerSegment.line(start, end)],
+          parameters: source.parameters);
+    }
+    final forward = -tangents.previousRay - tangents.nextRay;
+    final sweep = math.pi - tangents.angle;
+    final direction = geometryDot(geometryLeft(start - end), forward);
+    return buildReversal(
+        corner, shifted, start, end, direction >= 0 ? sweep : -sweep);
   }
 
   /// Nonparallel, nonzero boundary policy after the common early returns.
@@ -80,6 +113,12 @@ abstract class AnyCornerGeometry {
   /// Providers may retain the actual reference in [AnyResolvedCorner.geometryState].
   AnyResolvedCorner resolveZeroBoundary(AnyResolvedCorner outer,
       {required double previousDistance, required double nextDistance}) {
+    if (outer.frame.backtracking) {
+      // The offsets return to one source point even when an exhausted rail
+      // used the tangent of its neighbor to construct its painted contact.
+      return resolve(
+          outer.source, outer.frame.shifted(previousDistance, nextDistance));
+    }
     final descriptor = outer.parameters ?? outer.source;
     final source = descriptor.geometry.resolve(descriptor, outer.frame);
     return descriptor.geometry.resolveBoundary(source,

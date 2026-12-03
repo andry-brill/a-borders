@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui';
 import 'package:any_borders/any_borders.dart';
 
@@ -43,6 +44,24 @@ class NotchCornerGeometry extends AnyCornerGeometry {
           ? AnyCornerTraits.sharpDirect
           : AnyCornerTraits.direct;
 
+  List<AnyCornerSegment> _facets(Offset start, Offset bend, Offset end) => [
+        AnyCornerSegment.line(start, bend, to: .5),
+        AnyCornerSegment.line(bend, end, from: .5),
+      ];
+
+  @override
+  AnyResolvedCorner buildReversal(AnyCorner settings, AnyCornerFrame frame,
+      Offset start, Offset end, double sweep) {
+    final corner = settings as NotchCorner;
+    final halfChord = (start - end) / 2;
+    // The circular tip rises by half the chord length times tan(sweep / 4).
+    // A bend of 0.5 flattens the two facets into a single bevel.
+    final rise = (1 - 2 * corner.bend) * math.tan(sweep / 4);
+    final middle =
+        (start + end) / 2 + Offset(-halfChord.dy, halfChord.dx) * rise;
+    return resolved(corner, frame, _facets(start, middle, end));
+  }
+
   @override
   AnyResolvedCorner resolve(AnyCorner settings, AnyCornerFrame frame) {
     final corner = settings as NotchCorner;
@@ -51,13 +70,8 @@ class NotchCornerGeometry extends AnyCornerGeometry {
     final previous = frame.previousRay * corner.p;
     final next = frame.nextRay * corner.n;
     final middle = frame.vertex + (previous + next) * corner.bend;
-    return resolved(
-        corner,
-        frame,
-        [
-          AnyCornerSegment.line(frame.vertex + previous, middle, to: 0.5),
-          AnyCornerSegment.line(middle, frame.vertex + next, from: 0.5),
-        ],
+    return resolved(corner, frame,
+        _facets(frame.vertex + previous, middle, frame.vertex + next),
         parameters: corner);
   }
 

@@ -59,6 +59,27 @@ AnyContour mixedContour(AnyCorner custom) => AnyBoxDecoration(
     )).buildContour(const Size(180, 120), TextDirection.ltr);
 
 void main() {
+  test('a custom reversal receives its descriptor and displaced contacts', () {
+    const frame = AnyCornerFrame(
+        vertex: Offset.zero,
+        previousRay: Offset(0, -1),
+        nextRay: Offset(0, -1),
+        previousNormal: Offset(-1, 0),
+        nextNormal: Offset(1, 0),
+        winding: 1);
+    for (final bend in [.25, .5]) {
+      final settings = NotchCorner(bend: bend);
+      final source = settings.geometry.resolve(settings, frame);
+      final cap = settings.geometry
+          .resolveBoundary(source, previousDistance: 2, nextDistance: 6);
+      expect(cap.segments, hasLength(2));
+      expect(cap.start, const Offset(-2, 0));
+      expect(cap.end, const Offset(6, 0));
+      expect(cap.pointAt(.5).dx, closeTo(2, 1e-10));
+      expect(cap.pointAt(.5).dy, closeTo(4 * (1 - 2 * bend), 1e-10));
+    }
+  });
+
   test('local traits are lazy and memoized on the actual result', () {
     final calls = <int>[];
     final c = AnyBoxDecoration(

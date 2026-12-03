@@ -2,6 +2,7 @@ part of 'core.dart';
 
 extension _ContourGeometry on AnyContour {
   void _prepareGeometry(List<AnyPoint> points) {
+    _points = points;
     if (points.isEmpty) {
       count = 0;
       sides = const [];
@@ -10,8 +11,6 @@ extension _ContourGeometry on AnyContour {
       sideInsideOffset = const [];
       sideOutsideOffset = const [];
       sideLength = const [];
-      _outerSettings = const [];
-      _innerSettings = const [];
       return;
     }
     if (points.length < 3) {
@@ -60,13 +59,8 @@ extension _ContourGeometry on AnyContour {
       sideLength = List.unmodifiable(lengths);
       frames = List.unmodifiable(List.generate(
           count,
-          (i) => AnyCornerFrame(
-              vertex: points[i].point,
-              previousRay: -directions[_wrap(i - 1)],
-              nextRay: directions[i],
-              previousNormal: geometryLeft(directions[_wrap(i - 1)]) * winding,
-              nextNormal: geometryLeft(directions[i]) * winding,
-              winding: winding)));
+          (i) => AnyCornerFrame._fromEdges(points[i].point,
+              directions[_wrap(i - 1)], directions[i], winding)));
       if (prepared?.fixedPoints ?? false) {
         prepared!._frames = frames;
         prepared._lengths = sideLength;
@@ -108,8 +102,6 @@ extension _ContourGeometry on AnyContour {
     }
     shapeCorners = prepared?._sourceCorners ?? List.unmodifiable(resolved);
     if (prepared?.fixedSource ?? false) prepared!._sourceCorners = shapeCorners;
-    _outerSettings = List.unmodifiable(points.map((p) => p.outer));
-    _innerSettings = List.unmodifiable(points.map((p) => p.inner));
   }
 
   AnyContour? _boundaryFallback(AnyShapeBase base) =>
@@ -122,6 +114,8 @@ extension _ContourGeometry on AnyContour {
           ? fallback._explicitOuter
           : fallback._explicitInner;
     }
+    // A cap override selects the connection between two displaced contacts.
+    // It still belongs to the swept border when a returning edge folds.
     return List.unmodifiable(List.generate(
         count,
         (i) =>
@@ -137,7 +131,9 @@ extension _ContourGeometry on AnyContour {
       final transition =
           _transition?.corner(i, AnyShapeBase.zeroBorder, frames[i], _progress);
       if (transition != null) return transition;
-      final outer = outerCorners[i];
+      // Return along the original side normals. The sloped edges of an
+      // alignment change exist only while that boundary has an offset.
+      final outer = _outerOnSourceRays[i];
       return outer.source.geometry.resolveZeroBoundary(outer,
           previousDistance: sideOutsideOffset[_wrap(i - 1)],
           nextDistance: sideOutsideOffset[i]);
@@ -171,20 +167,184 @@ extension _ContourGeometry on AnyContour {
         List.generate(count, (i) => overrides[i] ?? shapeCorners[i].source),
         shifted,
         lengths);
+    late final unshifted = _normalizeSettings(
+        List.generate(count, (i) => overrides[i] ?? shapeCorners[i].source),
+        frames,
+        sideLength);
+    AnyResolvedCorner referenceAt(int i) => overrides[i] == null
+        ? shapeCorners[i]
+        : unshifted[i].geometry.resolve(unshifted[i], frames[i]);
     return List.unmodifiable(List.generate(count, (i) {
-      if (_transition?.overridesCorner(i, base) ?? false) {
+      if (!frames[i].backtracking &&
+          (_transition?.overridesCorner(i, base) ?? false)) {
         final transition = _transition!.corner(i, base, shifted[i], _progress);
         if (transition != null) return transition;
       }
-      // Reversing helpers retain two shifted contacts. An explicitly authored
-      // straight vertex instead uses its single averaged boundary anchor.
-      if (overrides[i] != null && !frames[i].backtracking) {
+      var source = shapeCorners[i];
+      if (frames[i].backtracking) {
+        final frame = _reversalFrame(i, referenceAt);
+        final setting = _reversalSetting(i, base);
+        if (setting is _LerpCorner) {
+          return _blendReversal(setting, frame,
+              _offsetForBase(_wrap(i - 1), base), _offsetForBase(i, base));
+        }
+        if (overrides[i] != null || !identical(frame, frames[i])) {
+          final corner = overrides[i] == null ? source.source : explicit[i];
+          source = corner.geometry.resolve(corner, frame);
+        }
+      } else if (overrides[i] != null) {
         return explicit[i].geometry.resolve(explicit[i], shifted[i]);
       }
-      final source = shapeCorners[i];
       return source.source.geometry.resolveBoundary(source,
           previousDistance: _offsetForBase(_wrap(i - 1), base),
           nextDistance: _offsetForBase(i, base));
+    }));
+  }
+
+  // Optional descriptors on AnyPoint switch at the midpoint. For a cap
+  // transition retain the effective profiles of both endpoints (and samples).
+  AnyCorner _reversalSetting(int i, AnyShapeBase base) {
+    final transition = _transition;
+    if (transition != null && transition.overridesCorner(i, base)) {
+      final fallback = _boundaryFallback(base);
+      if (fallback != null) return fallback._reversalSetting(i, base);
+      return AnyCorner.lerp(transition._begin._reversalSetting(i, base),
+          transition._end._reversalSetting(i, base), _progress);
+    }
+    final p = _points[i];
+    return (base == AnyShapeBase.outerBorder ? p.outer : p.inner) ?? p.shape;
+  }
+
+  // A reversal's size comes from its side offsets. Blend differing profiles
+  // between the current contacts so a width or alignment tween stays attached.
+  AnyResolvedCorner _blendReversal(
+      AnyCorner setting, AnyCornerFrame frame, double dp, double dn) {
+    if (setting is _LerpCorner &&
+        (setting.from is _LerpCorner ||
+            setting.from.runtimeType != setting.to.runtimeType)) {
+      final a = _blendReversal(setting.from, frame, dp, dn);
+      final b = _blendReversal(setting.to, frame, dp, dn);
+      return _SegmentCornerTransition(a, b).resolve(a.frame, setting.t);
+    }
+    // Retracing rays consume no contact length, including at infinite radius.
+    final corner = _normalizeSettings([setting], [frame], [0]).single;
+    return corner.geometry.resolveBoundary(
+        corner.geometry.resolve(corner, frame),
+        previousDistance: dp,
+        nextDistance: dn);
+  }
+
+  // Where an entire incident span was consumed, the visible tangent belongs
+  // to the neighboring curve. Using the vanished rail's normal at this tip
+  // would send the cap back past the displaced flank.
+  AnyCornerFrame _reversalFrame(
+      int i, AnyResolvedCorner Function(int) referenceAt) {
+    final frame = frames[i];
+    Offset tangent(AnyResolvedCorner neighbor, double t, Offset fallback) {
+      final contact = t == 0 ? neighbor.start : neighbor.end;
+      if ((contact - frame.vertex).distance > 1e-9) return fallback;
+      final actual = neighbor.tangentAt(t);
+      return actual == Offset.zero ||
+              (actual - fallback).distance < geometryAngleTolerance
+          ? fallback
+          : actual;
+    }
+
+    final incoming = tangent(referenceAt(_wrap(i - 1)), 1, -frame.previousRay);
+    final outgoing = tangent(referenceAt(_wrap(i + 1)), 0, frame.nextRay);
+    if (incoming == -frame.previousRay && outgoing == frame.nextRay) {
+      return frame;
+    }
+    final tangents = AnyCornerFrame._fromEdges(
+        frame.vertex, incoming, outgoing, frame.winding);
+    return AnyCornerFrame._fromEdges(
+        frame.vertex, -frame.previousRay, frame.nextRay, frame.winding,
+        turnEdges: tangents);
+  }
+
+  // Only a point on a straight source edge can introduce an alignment ramp.
+  // An edge profile can occupy a whole straight frame with its own curves.
+  List<AnyResolvedCorner> _fitAlignmentJoins(List<AnyResolvedCorner> band,
+      List<AnyCorner?> overrides, AnyShapeBase base) {
+    if (_straightVertices.isEmpty || _boundaryFallback(base) != null) {
+      return band;
+    }
+    final incidentSides = <int>{};
+    for (final i in _straightVertices) {
+      final prev = _wrap(i - 1);
+      if (_offsetForBase(prev, base) != _offsetForBase(i, base)) {
+        incidentSides.add(prev);
+        incidentSides.add(i);
+      }
+    }
+    if (incidentSides.isEmpty) return band;
+
+    // A descriptor can be rebuilt on the actual edge directions. A provider
+    // with a free-form offset curve keeps its exact contacts and geometry.
+    bool canFit(int i) =>
+        (!frames[i].parallel || _straightVertices.contains(i)) &&
+        (band[i].parameters != null ||
+            overrides[i] != null ||
+            (_transition?.overridesCorner(i, base) ?? false));
+    final directions = <int, Offset>{}, refit = <int>{};
+    for (final side in incidentSides) {
+      final next = _wrap(side + 1);
+      final fitStart = canFit(side), fitEnd = canFit(next);
+      final a = fitStart ? band[side].frame.vertex : band[side].end;
+      final b = fitEnd ? band[next].frame.vertex : band[next].start;
+      final delta = b - a, original = frames[side].nextRay;
+      if (geometryDot(delta, original) > 0 &&
+          geometryCross(delta, original).abs() >
+              geometryAngleTolerance * delta.distance) {
+        directions[side] = geometryUnit(delta);
+        if (fitStart) refit.add(side);
+        if (fitEnd) refit.add(next);
+      }
+    }
+    if (refit.isEmpty) return band;
+    final actual = List.generate(count, (i) {
+      final f = band[i].frame;
+      if (!refit.contains(i)) return f;
+      return AnyCornerFrame._fromEdges(
+          f.vertex,
+          directions[_wrap(i - 1)] ?? -f.previousRay,
+          directions[i] ?? f.nextRay,
+          f.winding);
+    });
+    // Fixed neighbors have already consumed their contacts. Allocate the
+    // remaining span jointly, including infinite radii on the new bends.
+    final available = List.generate(count, (i) {
+      final next = _wrap(i + 1);
+      final a = refit.contains(i) ? actual[i].vertex : band[i].end;
+      final b = refit.contains(next) ? actual[next].vertex : band[next].start;
+      return math.max(
+          0.0, geometryDot(b - a, directions[i] ?? frames[i].nextRay));
+    });
+    final settings = _normalizeSettings(
+        List.generate(count, (i) {
+          if (!refit.contains(i)) {
+            return shapeCorners[i].source.copyWith(p: 0, n: 0);
+          }
+          return overrides[i] ??
+              (frames[i].parallel
+                  ? _points[i].shape
+                  : band[i].parameters ?? band[i].source);
+        }),
+        actual,
+        available);
+    return List.unmodifiable(List.generate(count, (i) {
+      if (!refit.contains(i)) return band[i];
+      final transition = _transition?.corner(i, base, actual[i], _progress);
+      if (transition != null) return transition;
+      final fitted = settings[i].geometry.resolve(settings[i], actual[i]);
+      if (overrides[i] != null) return fitted;
+      return _resolved(shapeCorners[i].source, actual[i], fitted.segments,
+          parameters: fitted.parameters,
+          center: fitted.center,
+          circleRadius: fitted.circleRadius,
+          tolerance: fitted.tolerance,
+          geometryState: fitted.geometryState,
+          traits: fitted._declaredTraits);
     }));
   }
 
@@ -213,8 +373,16 @@ extension _ContourGeometry on AnyContour {
     final explicit =
         base == AnyShapeBase.outerBorder ? _explicitOuter : _explicitInner;
     if (explicit.any((e) => e)) {
-      // Explicit boundary overrides are artistic controls; do not force nesting.
-      return _paths[base] = _outline(boundary);
+      // Preserve authored silhouettes even where they cross the source. A
+      // contracted reversal can additionally trace a backwards loop beyond
+      // the point where its incoming and returning edges already met.
+      final turns = boundary
+          .where((c) => c.frame.backtracking && c.start != c.end)
+          .length;
+      return _paths[base] = turns == 0
+          ? _outline(boundary)
+          : _trimTurnFolds(
+              _outline(boundary, reverse: frames.first.winding < 0), turns);
     }
     if (_directBand(base)) {
       return _paths[base] = _outline(boundary);
@@ -737,6 +905,21 @@ Path _outline(List<AnyResolvedCorner> corners, {bool reverse = false}) {
     corner.appendTo(path);
   }
   return path..close();
+}
+
+// A clockwise material outline has positive winding. Each reversing cap can
+// add one negative winding where its two returning sides overlap. PathOps
+// supports nonzero fill: adding k enclosing clockwise rectangles makes the
+// mask empty exactly where the original winding was -k. Intersecting removes
+// those folds while preserving authored curves, positive regions and holes.
+Path _trimTurnFolds(Path outline, int turns) {
+  final mask = Path.from(outline), bounds = outline.getBounds().inflate(1);
+  var area = outline;
+  for (var i = 0; i < turns; i++) {
+    mask.addRect(bounds);
+    area = _combinePaths(PathOperation.intersect, area, mask);
+  }
+  return area;
 }
 
 bool _sourceCrosses(List<AnyResolvedCorner> corners) {

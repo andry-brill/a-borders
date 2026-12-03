@@ -11,7 +11,8 @@ import '../src/utils.dart';
 /// The lower tab offsets are derived from [AnyBoxBorder.bottomLeft] and
 /// [AnyBoxBorder.bottomRight]. The left offset uses the bottom-left corner's
 /// previous-side extent, and the right offset uses the bottom-right corner's
-/// next-side extent.
+/// next-side extent. Each reversing tip inherits that bottom corner's shape
+/// and its inner and outer corner overrides.
 ///
 /// When [offsetOutward] is false, the tab is inset inward:
 ///   L, L + offset, R - offset, R
@@ -107,15 +108,13 @@ class AnyTabDecoration extends AnyDecoration {
     final rightBottomPoint = Offset(rightX, bounds.bottom);
     final lastPoint = Offset(lastX, bounds.bottom);
 
-    const zero = RoundedCorner();
-
     return [
       point(
         firstPoint,
         border: border,
-        shape: zero,
-        outer: zero,
-        inner: zero,
+        shape: bottomLeftCorner,
+        outer: border.outerBottomLeft,
+        inner: border.innerBottomLeft,
         skip: firstPoint == leftBottomPoint,
         side: sides[2],
       ),
@@ -154,9 +153,9 @@ class AnyTabDecoration extends AnyDecoration {
       point(
         lastPoint,
         border: border,
-        shape: zero,
-        outer: zero,
-        inner: zero,
+        shape: bottomRightCorner,
+        outer: border.outerBottomRight,
+        inner: border.innerBottomRight,
         skip: rightBottomPoint == lastPoint,
         side: sides[2],
       ),

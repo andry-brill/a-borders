@@ -18,10 +18,7 @@ class RepeatedBordersExample extends StatefulWidget {
 const greenD = Color(0xFF2E685F);
 const blueD = Color(0xFF57B7CF);
 
-class _RepeatedBordersExampleState extends State<RepeatedBordersExample>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final CurvedAnimation _animation;
+class _RepeatedBordersExampleState extends State<RepeatedBordersExample> {
   final _repaint = ValueNotifier<int>(0);
   // Normalized positions remain the same when resizing or rebuilding the page.
   final _positions = List<Offset>.unmodifiable(() {
@@ -74,27 +71,6 @@ class _RepeatedBordersExampleState extends State<RepeatedBordersExample>
   AnyDecorationRenderer? _renderer;
 
   @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: ExampleToggleBus.duration,
-      value: ExampleToggleBus.instance.expanded ? 1 : 0,
-    );
-    _animation =
-        CurvedAnimation(parent: _controller, curve: ExampleToggleBus.curve);
-    ExampleToggleBus.instance.addListener(_toggle);
-  }
-
-  void _toggle() {
-    if (ExampleToggleBus.instance.expanded) {
-      _controller.forward();
-    } else {
-      _controller.reverse();
-    }
-  }
-
-  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final configuration = createLocalImageConfiguration(
@@ -111,9 +87,6 @@ class _RepeatedBordersExampleState extends State<RepeatedBordersExample>
 
   @override
   void dispose() {
-    ExampleToggleBus.instance.removeListener(_toggle);
-    _animation.dispose();
-    _controller.dispose();
     _renderer?.dispose();
     _repaint.dispose();
     super.dispose();
@@ -121,35 +94,32 @@ class _RepeatedBordersExampleState extends State<RepeatedBordersExample>
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 75),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          const Text('500 wave rectangles · green + blue at 5% opacity'),
-          const SizedBox(height: 16),
-          RepaintBoundary(
-            child: ColoredBox(
-              color: Colors.white,
-              child: SizedBox(
-                height: 300,
-                child: ClipRect(
-                  child: CustomPaint(
-                    painter: _RepeatedBordersPainter(
-                      _renderer!,
-                      _positions,
-                      _beginRotations,
-                      _endRotations,
-                      _animation,
-                      _repaint,
-                    ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const Text('500 wave rectangles · green + blue at 5% opacity'),
+        const SizedBox(height: 16),
+        RepaintBoundary(
+          child: ColoredBox(
+            color: Colors.white,
+            child: SizedBox(
+              height: 300,
+              child: ClipRect(
+                child: CustomPaint(
+                  painter: _RepeatedBordersPainter(
+                    _renderer!,
+                    _positions,
+                    _beginRotations,
+                    _endRotations,
+                    ExampleAnimationRow.of(context),
+                    _repaint,
                   ),
                 ),
               ),
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

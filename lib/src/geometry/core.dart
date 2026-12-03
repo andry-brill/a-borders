@@ -279,12 +279,28 @@ class AnyContour {
   late final List<AnySide> sides;
   late final List<AnyCornerFrame> frames;
   late final List<AnyResolvedCorner> shapeCorners;
-  late final List<AnyCorner?> _outerSettings;
-  late final List<AnyCorner?> _innerSettings;
-  late final List<AnyResolvedCorner> outerCorners =
+  late final List<AnyPoint> _points;
+  late final List<AnyCorner?> _outerSettings =
+      List.unmodifiable(_points.map((p) => p.outer));
+  late final List<AnyCorner?> _innerSettings =
+      List.unmodifiable(_points.map((p) => p.inner));
+  late final _outerOnSourceRays =
       _resolveBand(_outerSettings, AnyShapeBase.outerBorder);
-  late final List<AnyResolvedCorner> innerCorners =
-      _resolveBand(_innerSettings, AnyShapeBase.innerBorder);
+  late final List<AnyResolvedCorner> outerCorners = _fitAlignmentJoins(
+      _outerOnSourceRays, _outerSettings, AnyShapeBase.outerBorder);
+  late final List<AnyResolvedCorner> innerCorners = _fitAlignmentJoins(
+      _resolveBand(_innerSettings, AnyShapeBase.innerBorder),
+      _innerSettings,
+      AnyShapeBase.innerBorder);
+  late final _straightVertices = {
+    for (var i = 0; i < count; i++)
+      if (frames[i].parallel &&
+          !frames[i].backtracking &&
+          shapeCorners[i].segments.length == 1 &&
+          shapeCorners[i].segments.single.isLine &&
+          shapeCorners[i].start == shapeCorners[i].end)
+        i
+  };
   late final List<AnyResolvedCorner> zeroCorners = _resolveZeroBand();
   late final List<double> sideInsideOffset;
   late final List<double> sideOutsideOffset;

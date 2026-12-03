@@ -4,6 +4,7 @@ import 'package:any_borders/any_borders.dart';
 import 'package:any_borders/extras/any_tab_decoration.dart';
 
 import 'package:flutter/material.dart';
+import 'alignment_figures.dart';
 import 'corner_inspector.dart';
 import 'custom_corner.dart';
 import 'example_animation.dart';
@@ -305,20 +306,14 @@ List<Widget> examples() {
         corners: BevelCorner(radius: 30)),
   ];
 
-  const custom = [
-    H('Custom'),
+  final custom = [
+    const H('Custom'),
     E(
       title: 'Tab',
-      begin: AnyTabDecoration(
-        background: AnyBackground(color: greenL),
-        border: AnyBoxBorder(corners: RoundedCorner(radius: 30)),
-      ),
-      end: AnyTabDecoration(
-        background: AnyBackground(color: greenD),
-        border: AnyBoxBorder(corners: BevelCorner(radius: 20)),
-      ),
+      begin: borderedTab(AnySide.alignInside),
+      end: borderedTab(AnySide.alignOutside),
     ),
-    E(
+    const E(
       title: 'Crown',
       begin: CrownDecoration(
         type: CrownType.flat,
@@ -329,13 +324,14 @@ List<Widget> examples() {
       ),
       end: CrownDecoration(
         type: CrownType.spike,
+        bandCorner: RoundedCorner(radius: 140),
         border: AnyBorder(
             corners: RoundedCorner(radius: 20),
             outerCorners: RoundedCorner(radius: 20),
-            innerCorners: RoundedCorner()),
+            innerCorners: RoundedCorner(radius: 8)),
       ),
     ),
-    E(
+    const E(
       title: 'NotchCorner',
       begin: AnyBoxDecoration(
         border: AnyBoxBorder(
@@ -350,7 +346,7 @@ List<Widget> examples() {
         ),
       ),
     ),
-    E(
+    const E(
       title: 'Circle\noffsets',
       beginSize: Size(100, 50),
       endSize: Size(50, 100),
@@ -369,6 +365,32 @@ List<Widget> examples() {
           shape: AnyBoxShape.circle,
           left: AnySide(offset: 25),
           right: AnySide(offset: 25),
+        ),
+      ),
+    ),
+    const E(
+      title: 'Ticket',
+      begin: TicketDecoration(),
+      end: TicketDecoration(
+        border: AnyBorder(
+          corners: BevelCorner(radius: 20),
+          outerCorners: BevelCorner(radius: 20),
+          innerCorners: BevelCorner(radius: 10),
+        ),
+      ),
+    ),
+    const E(
+      title: 'Cut gem',
+      beginSize: Size(152, 110),
+      endSize: Size(152, 110),
+      begin: GemDecoration(),
+      end: GemDecoration(
+        rimWidth: 6,
+        facetWidth: 24,
+        border: AnyBorder(
+          corners: BevelCorner(radius: 18),
+          outerCorners: BevelCorner(radius: 18),
+          innerCorners: BevelCorner(radius: 14),
         ),
       ),
     ),
@@ -558,23 +580,36 @@ enum CrownType {
   const CrownType(this.mainDy, this.subDy, this.light, this.dark);
 }
 
+AnyTabDecoration borderedTab(double alignment,
+        {AnyCorner corners = const RoundedCorner(radius: 30)}) =>
+    AnyTabDecoration(
+        background: const AnyBackground(color: greenL),
+        border: AnyBoxBorder(
+            corners: corners,
+            sides: AnySide(width: 8, align: alignment, color: greenD)));
+
 class CrownDecoration extends AnyDecoration {
   final CrownType type;
+  final AnyCorner? bandCorner;
 
   const CrownDecoration({
     super.background,
     super.border,
     super.offset,
     required this.type,
+    this.bandCorner,
   });
 
   @override
   bool operator ==(Object other) {
-    return other is CrownDecoration && other.type == type && super == other;
+    return other is CrownDecoration &&
+        other.type == type &&
+        other.bandCorner == bandCorner &&
+        super == other;
   }
 
   @override
-  int get hashCode => Object.hash(super.hashCode, type.hashCode);
+  int get hashCode => Object.hash(super.hashCode, type, bandCorner);
 
   @override
   List<AnyPoint> buildPoints(
@@ -626,7 +661,7 @@ class CrownDecoration extends AnyDecoration {
       // This showcase authors both boundaries. Its valley, tip and lower
       // corners are distinct design choices, independent of the shape band.
       final AnyCorner innerCorner;
-      if (i == 0 || i == 4) {
+      if ((i == 0 || i == 4) && type == CrownType.flat) {
         innerCorner =
             (border.innerCorners ?? border.corners).copyWith(p: 0, n: 0);
       } else if (i == 1 || i == 3) {
@@ -634,7 +669,7 @@ class CrownDecoration extends AnyDecoration {
             ? BevelCorner(radius: 20 * (3 - math.sqrt(2)))
             : const RoundedCorner(radius: 40);
       } else {
-        innerCorner = border.innerCorners ?? const RoundedCorner();
+        innerCorner = border.innerCorners ?? border.corners;
       }
       AnyCorner contacts(AnyCorner corner) {
         // The original drawing specified perpendicular corner dimensions.
@@ -645,7 +680,12 @@ class CrownDecoration extends AnyDecoration {
         final denominator = u.distance * v.distance;
         final sine = (u.dx * v.dy - u.dy * v.dx).abs() / denominator;
         final cosine = (u.dx * v.dx + u.dy * v.dy) / denominator;
-        if (sine < 1e-9) return corner.copyWith(p: 0, n: 0);
+        if (sine < 1e-9) {
+          // The flat drawing has sharp band joints. The spiked crown uses a
+          // broad fillet across each shallow change of slope at its base.
+          return bandCorner ??
+              (type == CrownType.flat ? corner.copyWith(p: 0, n: 0) : corner);
+        }
         final factor = corner is RoundedCorner ? 1 / (1 + cosine) : 1 / sine;
         return corner * factor;
       }
@@ -690,8 +730,8 @@ const constraints = BoxConstraints.tightFor(width: w, height: h);
 const double spacing = 100;
 const rowLimit = 4;
 
-const duration = ExampleToggleBus.duration;
-const curve = ExampleToggleBus.curve;
+const duration = ExampleAnimationRow.duration;
+const curve = ExampleAnimationRow.curve;
 
 const titleStyle = TextStyle(color: alpha99);
 const headerStyle =
@@ -702,9 +742,8 @@ class H extends StatelessWidget {
   const H(this.title);
 
   @override
-  Widget build(BuildContext context) => Padding(
-      padding: EdgeInsetsGeometry.only(top: spacing / 6, bottom: spacing / 4),
-      child: Text(title, style: headerStyle));
+  Widget build(BuildContext context) =>
+      Semantics(header: true, child: Text(title, style: headerStyle));
 }
 
 void main() {
@@ -728,76 +767,97 @@ class MyApp extends StatelessWidget {
   }
 }
 
-class _ExamplePage extends StatefulWidget {
+class _ExamplePage extends StatelessWidget {
   const _ExamplePage();
 
-  @override
-  State<_ExamplePage> createState() => _ExamplePageState();
-}
+  static final _rows = _groupExamples();
+  static const _rowGap = spacing * .75;
 
-class _ExamplePageState extends State<_ExamplePage> {
-  static late final List<Widget> _examples = examples();
+  static List<({H? heading, Widget content})> _groupExamples() {
+    final rows = <({H? heading, Widget content})>[];
+    H? heading;
+    var tiles = <Widget>[];
 
-  Widget row(List<Widget> children) {
-    return Padding(
-        padding: EdgeInsets.only(bottom: spacing * 0.75),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          spacing: spacing,
-          children: children,
-        ));
+    void addRow(Widget content) {
+      rows.add((heading: heading, content: content));
+      heading = null;
+    }
+
+    void flush() {
+      if (tiles.isEmpty) return;
+      addRow(Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: spacing,
+        children: tiles,
+      ));
+      tiles = [];
+    }
+
+    for (final e in examples()) {
+      if (e is H) {
+        flush();
+        heading = e;
+      } else if (e is RepeatedBordersExample) {
+        flush();
+        addRow(e);
+      } else {
+        tiles.add(e);
+        if (tiles.length == rowLimit) flush();
+      }
+    }
+    flush();
+    return rows;
+  }
+
+  static Widget _center(Widget child) => Center(
+        child: SizedBox(
+          width: rowLimit * w + (rowLimit - 1) * spacing,
+          child: child,
+        ),
+      );
+
+  Widget _buildRow(BuildContext context, int index) {
+    final row = _rows[index], heading = row.heading;
+    final last = index == _rows.length - 1;
+    final endsSection = last || _rows[index + 1].heading != null;
+    // Adjacent rows meet halfway through their existing visual gap.
+    final bottom = endsSection ? _rowGap : _rowGap / 2;
+    return ExampleAnimationRow(
+      key: PageStorageKey<int>(index),
+      heading: heading == null
+          ? null
+          : Padding(
+              padding: EdgeInsets.only(
+                  top: spacing / 6 + (index == 0 ? spacing : 0)),
+              child: _center(Align(
+                  alignment: AlignmentDirectional.centerStart, child: heading)),
+            ),
+      child: Padding(
+        padding: EdgeInsets.only(
+          top: heading == null ? _rowGap / 2 : spacing / 4,
+          bottom: bottom + (last ? spacing : 0),
+        ),
+        child: _center(row.content),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final ex = _examples;
-
-    List<Widget> children = [];
-    List<Widget> row = [];
-
-    void flush() {
-      if (row.isNotEmpty) {
-        children.add(this.row(row));
-        row = [];
-      }
-    }
-
-    for (var e in ex) {
-      if (e is H || e is RepeatedBordersExample) {
-        flush();
-        children.add(e);
-      } else {
-        row.add(e);
-        if (row.length >= rowLimit) flush();
-      }
-    }
-
-    flush();
-
-    return GestureDetector(
-      behavior: HitTestBehavior.translucent,
-      onTap: ExampleToggleBus.instance.toggleAll,
-      child: Scaffold(
-        appBar: AppBar(title: const Text('Any Borders 2.0'), actions: [
-          TextButton.icon(
-              icon: const Icon(Icons.architecture),
-              label: const Text('Inspect corners'),
-              onPressed: () => Navigator.of(context).push(
-                  MaterialPageRoute<void>(
-                      builder: (_) => const CornerInspector()))),
-        ]),
-        body: ListView.builder(
-          padding: const EdgeInsets.symmetric(vertical: spacing),
-          addAutomaticKeepAlives: false,
-          itemCount: children.length,
-          itemBuilder: (context, index) => Center(
-            child: SizedBox(
-              width: rowLimit * w + (rowLimit - 1) * spacing,
-              child: children[index],
-            ),
-          ),
-        ),
+    return Scaffold(
+      appBar: AppBar(title: const Text('Any Borders'), actions: [
+        TextButton.icon(
+            icon: const Icon(Icons.architecture),
+            label: const Text('Inspect corners'),
+            onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                    builder: (_) => const CornerInspector()))),
+      ]),
+      body: ListView.builder(
+        padding: EdgeInsets.zero,
+        addAutomaticKeepAlives: false,
+        itemCount: _rows.length,
+        itemBuilder: _buildRow,
       ),
     );
   }
@@ -825,26 +885,9 @@ class E extends StatefulWidget {
   State<E> createState() => _EState();
 }
 
-class _EState extends State<E> with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  late final Animation<double> _animation;
-  late AnyDecorationTween _tween;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: duration,
-      value: ExampleToggleBus.instance.expanded ? 1 : 0,
-    );
-    _animation = CurvedAnimation(parent: _controller, curve: curve);
-    _tween = AnyDecorationTween(
-      begin: widget.begin,
-      end: widget.end,
-    );
-    ExampleToggleBus.instance.addListener(_toggle);
-  }
+class _EState extends State<E> {
+  late AnyDecorationTween _tween =
+      AnyDecorationTween(begin: widget.begin, end: widget.end);
 
   @override
   void didUpdateWidget(covariant E oldWidget) {
@@ -858,30 +901,15 @@ class _EState extends State<E> with SingleTickerProviderStateMixin {
     }
   }
 
-  void _toggle() {
-    if (!mounted) return;
-
-    if (ExampleToggleBus.instance.expanded) {
-      _controller.forward();
-    } else {
-      _controller.reverse();
-    }
-  }
-
-  @override
-  void dispose() {
-    ExampleToggleBus.instance.removeListener(_toggle);
-    _controller.dispose();
-    super.dispose();
-  }
-
   @override
   Widget build(BuildContext context) {
+    final animation = ExampleAnimationRow.of(context);
     return AnimatedBuilder(
-      animation: _animation,
+      animation: animation,
       builder: (context, _) {
-        final decoration = _tween.evaluate(_animation);
-        final size = Size.lerp(widget.beginSize, widget.endSize, _animation.value)!;
+        final decoration = _tween.evaluate(animation);
+        final size =
+            Size.lerp(widget.beginSize, widget.endSize, animation.value)!;
 
         return ConstrainedBox(
           constraints: constraints,

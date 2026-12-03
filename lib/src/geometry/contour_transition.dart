@@ -152,10 +152,17 @@ class AnyContourTransition {
     if (!changesBoundaries || base == AnyShapeBase.shapeBorder) return null;
     if (base == AnyShapeBase.zeroBorder) base = AnyShapeBase.outerBorder;
     final supported = _supported.putIfAbsent(base, () {
-      if (!List.generate(_from.length, (i) => overridesCorner(i, base))
-          .any((value) => value)) {
-        return true;
+      // Reversal profiles can morph directly on the live offsets, even on a
+      // contracted boundary whose raw outline contains a discarded fold.
+      var needsOutline = false;
+      for (var i = 0; i < _from.length; i++) {
+        if (overridesCorner(i, base) &&
+            !(_begin.frames[i].backtracking && _end.frames[i].backtracking)) {
+          needsOutline = true;
+          break;
+        }
       }
+      if (!needsOutline) return true;
       bool representedByOutline(AnyContour c) {
         final corners = c._corners(base);
         final explicit = base == AnyShapeBase.outerBorder
